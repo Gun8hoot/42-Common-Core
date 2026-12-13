@@ -7,12 +7,11 @@ services:
             context: ./nginx
             dockerfile: Dockerfile
         ports:
-            - 80:80
             - 443:443
         secrets:
             - nginx.crt
             - nginx.key
-        restart: on-failure:5
+        restart: unless-stopped
         networks:
             - MainNet
         volumes:
@@ -31,7 +30,7 @@ services:
             dockerfile: Dockerfile
         networks:
             - DBNetwork
-        restart: on-failure:5
+        restart: unless-stopped
         volumes:
             - db:/var/lib/mysql
             - logs:/var/logs/mariadb
@@ -54,7 +53,8 @@ services:
         secrets:
             - SC_WORDPRESS_DB_USER
             - SC_WORDPRESS_DB_PASSWORD
-        restart: on-failure:5
+            - SC_WORDPRESS_AUTH_PASSWORD
+        restart: unless-stopped
         volumes:
             - wordpress_data:/srv/www/wordpress
         depends_on:
@@ -76,7 +76,7 @@ services:
             - vsftpd.crt
             - vsftpd.key
             - SC_FTP_PWD
-        restart: on-failure:5
+        restart: unless-stopped
         networks:
             - MainNet
         depends_on:
@@ -89,7 +89,7 @@ services:
             dockerfile: Dockerfile
         volumes:
             - adminer_page:/var/www/adminer/
-        restart: on-failure:5
+        restart: unless-stopped
         networks:
             - MainNet
             - DBNetwork
@@ -103,7 +103,7 @@ services:
             dockerfile: Dockerfile
         networks:
             - RedisNetwork
-        restart: on-failure:5
+        restart: unless-stopped
         depends_on:
             - wordpress
     kuma:
@@ -115,7 +115,7 @@ services:
         networks:
             - MainNet
             - DBNetwork
-        restart: on-failure:5
+        restart: unless-stopped
         depends_on:
             - wordpress
 
@@ -160,7 +160,7 @@ volumes:
         driver: local
         driver_opts:
             type: none
-            o: bind, ro
+            o: bind
             device: $HOME/data/wordpress
     adminer_page:
         driver: local

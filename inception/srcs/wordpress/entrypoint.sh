@@ -1,12 +1,26 @@
-#!/bin/bash
+#!/bin/sh
 
 export MARIADB_USER=$(cat /run/secrets/SC_WORDPRESS_DB_USER)
 export MARIADB_PASSWD=$(cat /run/secrets/SC_WORDPRESS_DB_PASSWORD)
+export WP_ADMIN_PASSWORD=$(cat /run/secrets/SC_WORDPRESS_AUTH_PASSWORD)
 
-chown -R nobody: /srv/www
-chmod -R u+rw /srv/www
+WORDPRESS_PATH=/srv/www/wordpress
+WORDPRESS_URL="${WORDPRESS_URL:-https://nclavel.42.fr}"
+WORDPRESS_TITLE="${WORDPRESS_TITLE:-Inception}"
+WORDPRESS_ADMIN_USER="${WORDPRESS_ADMIN_USER:-nclavel}"
+WORDPRESS_ADMIN_EMAIL="${WORDPRESS_ADMIN_EMAIL:-nclavel@student.42.fr}"
 
-cat > /srv/www/wordpress/wp-config.php << EOF
+# -- GENERATE A RANDOM SALT FOR THE wp-config.php --
+rand_salt() {
+	head -c 48 /dev/urandom | base64 | tr -d '\n'
+}
+
+chown -R wordpress:wordpress "$WORDPRESS_PATH"
+chmod -R u+rw "$WORDPRESS_PATH"
+
+# -- CREATE wp-config.php ONLY ONCE (keeps the salts stable across restarts) --
+if [ ! -f "$WORDPRESS_PATH/wp-config.php" ]; then
+cat > "$WORDPRESS_PATH/wp-config.php" << EOF
 <?php
 /**
  * The base configuration for WordPress
@@ -57,14 +71,14 @@ define('DB_COLLATE', '');
  *
  * @since 2.6.0
  */
-define('AUTH_KEY', 'put your unique phrase here');
-define('SECURE_AUTH_KEY', 'put your unique phrase here');
-define('LOGGED_IN_KEY', 'put your unique phrase here');
-define('NONCE_KEY', 'put your unique phrase here');
-define('AUTH_SALT', 'put your unique phrase here');
-define('SECURE_AUTH_SALT', 'put your unique phrase here');
-define('LOGGED_IN_SALT', 'put your unique phrase here');
-define('NONCE_SALT', 'put your unique phrase here');
+define('AUTH_KEY', '$(rand_salt)');
+define('SECURE_AUTH_KEY', '$(rand_salt)');
+define('LOGGED_IN_KEY', '$(rand_salt)');
+define('NONCE_KEY', '$(rand_salt)');
+define('AUTH_SALT', '$(rand_salt)');
+define('SECURE_AUTH_SALT', '$(rand_salt)');
+define('LOGGED_IN_SALT', '$(rand_salt)');
+define('NONCE_SALT', '$(rand_salt)');
 
 /**#@-*/
 \$table_prefix = 'wp_';
@@ -102,5 +116,60 @@ if (!defined('ABSPATH')) {
 /** Sets up WordPress vars and included files. */
 require_once(ABSPATH . 'wp-settings.php');
 EOF
+fi
+
+chown wordpress:wordpress "$WORDPRESS_PATH/wp-config.php"
+
+# -- WAIT FOR MARIADB TO ACCEPT CONNECTIONS --
+printf "[?] Waiting for the database ...\n"
+TO=0
+until mariadb -h mariadb -u "$MARIADB_USER" -p"$MARIADB_PASSWD" -e "SELECT 1" >/dev/null 2>&1; do
+	if [ "$TO" -ge 30 ]; then
+		printf "\x1b[33m[!] FATAL ERROR : DATABASE TIMEOUT\x1b[0m\n"
+		exit 1
+	fi
+	TO=$((TO + 1))
+	sleep 1
+done
+
+# -- INSTALL AND CONFIGURE WORDPRESS AUTOMATICALLY --
+if ! wp core is-installed --path="$WORDPRESS_PATH" --allow-root >/dev/null 2>&1; then
+	printf "[?] Installing WordPress automatically ...\n"
+	wp core install \
+		--path="$WORDPRESS_PATH" \
+		--url="$WORDPRESS_URL" \
+		--title="$WORDPRESS_TITLE" \
+		--admin_user="$WORDPRESS_ADMIN_USER" \
+		--admin_password="$WP_ADMIN_PASSWORD" \
+		--admin_email="$WORDPRESS_ADMIN_EMAIL" \
+		--skip-email \
+		--allow-root
+	if [ $? -ne 0 ]; then
+		printf "\x1b[31m[!] FATAL ERROR : WORDPRESS INSTALLATION FAILED\x1b[0m\n"
+		exit 1
+	fi
+	printf "\x1b[32m[+] WordPress installed (admin: $WORDPRESS_ADMIN_USER)\x1b[0m\n"
+else
+	printf "\x1b[32m[+] WordPress is already installed\x1b[0m\n"
+fi
+
+# -- INSTALL AND ENABLE THE REDIS OBJECT CACHE --
+if ! wp plugin is-installed redis-cache --path="$WORDPRESS_PATH" --allow-root >/dev/null 2>&1; then
+	printf "[?] Installing the Redis Object Cache plugin ...\n"
+	wp plugin install /tmp/redis-plugin.zip --activate \
+		--path="$WORDPRESS_PATH" --allow-root
+fi
+wp plugin activate redis-cache --path="$WORDPRESS_PATH" --allow-root >/dev/null 2>&1
+
+if [ ! -f "$WORDPRESS_PATH/wp-content/object-cache.php" ]; then
+	cp "$WORDPRESS_PATH/wp-content/plugins/redis-cache/includes/object-cache.php" \
+		"$WORDPRESS_PATH/wp-content/object-cache.php"
+fi
+
+# -- APPLY A SENSIBLE PERMALINK STRUCTURE --
+wp rewrite structure '/%postname%/' --hard --path="$WORDPRESS_PATH" --allow-root >/dev/null 2>&1
+
+# -- GIVE THE WORDPRESS FILES BACK TO THE PHP-FPM USER --
+chown -R wordpress:wordpress "$WORDPRESS_PATH"
 
 php-fpm83 -F

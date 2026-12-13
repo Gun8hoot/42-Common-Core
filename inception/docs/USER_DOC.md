@@ -21,98 +21,41 @@ The main website is accessed through nginx. Other services are available only th
 
 ## Starting the project
 
-Open a terminal in the project directory and start the complete stack:
+Open a terminal in the project directory and use the Make targets:
 
-```bash
-make
-```
-
-If the Makefile provides an explicit start target, use:
-
-```bash
-make up
-```
-
-The equivalent Docker Compose command is:
-
-```bash
-docker compose up -d
-```
-
-To build the images before starting the services:
-
-```bash
-docker compose up -d --build
-```
+| Action | Command | Notes |
+|---|---|---|
+| Start the stack | `make up` | Runs `init.sh` and `check_env.sh`, then starts all services |
+| Build and start | `docker compose -f srcs/docker-compose.yml up -d --build` | Equivalent when calling Compose directly |
+| Check status | `docker compose -f srcs/docker-compose.yml ps` | All services should show `Up` |
 
 The `-d` option starts the services in the background.
 
-Check the current status:
-
-```bash
-docker compose ps
-```
-
-All required services should show a status similar to:
-
-```text
-Up
-```
-
 ## Stopping the project
 
-To stop the running containers without deleting them:
+| Action | Command | Notes |
+|---|---|---|
+| Stop containers, keep them | `docker compose -f srcs/docker-compose.yml stop` | Restart later with `docker compose start` |
+| Stop and remove containers | `make down` | Also prunes the Compose network; persistent host data is kept |
+| Stop and remove volumes | `docker compose down -v` | **Dangerous** — may permanently delete databases and stored data |
+| Full reset | `make reset` | Removes containers, images, volumes **and** `~/data` |
 
-```bash
-docker compose stop
-```
-
-The project can be started again later with:
-
-```bash
-docker compose start
-```
-
-To stop and remove the containers and the Compose network:
-
-```bash
-docker compose down
-```
-
-This does not remove the persistent application data stored in the host directories.
-
-Do not use the following command unless you intentionally want to remove Docker volumes:
-
-```bash
-docker compose down -v
-```
-
-Removing volumes may permanently delete databases or other stored data.
+Only use `make reset` or `docker compose down -v` when the data is no longer needed or has been backed up.
 
 ## Accessing the website
 
 Open the website in a browser:
 
 ```text
-https://localhost
+https://nclavel.42.fr
 ```
-
-The project also exposes HTTP on:
-
-```text
-http://localhost
-```
-
-The nginx configuration may redirect HTTP requests to HTTPS.
-
-If self-signed certificates are being used for local development, the browser may display a certificate warning. This is expected for locally generated certificates. For production use, the site should use a certificate issued for the configured domain.
 
 ## Accessing the WordPress administration panel
 
 The WordPress administration panel is available at:
 
 ```text
-https://localhost/wp-admin/
+https://nclavel.42.fr/wp-admin/
 ```
 
 If WordPress asks for a login page, use the administrator account created during the WordPress setup.
@@ -129,7 +72,7 @@ The administration panel allows administrators to:
 If `/wp-admin/` does not load, try:
 
 ```text
-https://localhost/wp-login.php
+https://nclavel.42.fr/wp-login.php
 ```
 
 ## Accessing Adminer
@@ -139,7 +82,7 @@ Adminer is a web interface for managing the WordPress MariaDB database.
 The URL depends on the nginx routing configuration. The expected address is commonly:
 
 ```text
-https://localhost/adminer/
+https://nclavel.42.fr/adminer/
 ```
 
 If that route is not configured, Adminer may not be directly accessible through the browser. An administrator can verify the nginx configuration or inspect the running services:
@@ -166,7 +109,7 @@ The database server name is `mariadb` because Adminer connects to MariaDB throug
 Kuma is available on port `3001`:
 
 ```text
-http://localhost:3001
+http://nclavel.42.fr:3001
 ```
 
 Kuma is used to monitor the availability of project services.
@@ -188,9 +131,24 @@ Use the following connection details:
 | Host | Server IP address or hostname |
 | Port | `21` |
 | Protocol | FTP or FTPS, depending on client configuration |
-| Username | FTP user configured by the image |
-| Password | Value of `FTP_PASSWORD` |
+| Username | `wordpress` |
+| Password | Value of `FTP_USER_PASSWORD` |
 | Passive ports | `40000-40100` |
+
+The FTP service works in **passive mode only**, which is required behind Docker NAT. Graphical clients (FileZilla, `lftp`) use passive mode by default. With the command-line `ftp` client, enable it before listing:
+
+```text
+ftp> passive
+ftp> ls
+```
+
+or launch the client directly in passive mode:
+
+```bash
+ftp -p 127.0.0.1
+```
+
+If you see `550 Permission denied` followed by `Illegal PORT command` or `bind: Address already in use`, the client is trying active mode: type `passive` (or reconnect with `ftp -p`).
 
 When TLS is enabled, configure the FTP client to use explicit or implicit FTPS according to the `vsftpd` configuration.
 
@@ -239,7 +197,16 @@ TLS private keys are stored in:
 
 These files are also sensitive and must not be shared publicly.
 
-The WordPress administrator password is created during the WordPress installation process. It may not be stored in `.env`. If the administrator password is lost, reset it through an authorized WordPress or database administration procedure.
+The WordPress administrator account is created automatically the first time the WordPress service starts (via WP-CLI), so no manual web configuration is required.
+
+| Setting | Value |
+|---|---|
+| Administrator username | `nclavel` |
+| Administrator password | Value of `WORDPRESS_AUTH_PASSWORD` in `.env` |
+| Administrator email | `nclavel@student.42.fr` |
+| Site URL | `https://nclavel.42.fr` |
+
+The Redis Object Cache plugin is also installed and enabled automatically. If the administrator password is lost, change `WORDPRESS_AUTH_PASSWORD` in `.env`, remove the WordPress data volume, and restart the stack so the account is recreated.
 
 ## Checking that the services are running
 
@@ -263,18 +230,6 @@ If the optional services are enabled, these should also be running:
 - `kuma`
 - `kuma-mariadb`
 
-View recent logs for the entire stack:
-
-```bash
-docker compose logs --tail=100
-```
-
-Follow logs while testing the application:
-
-```bash
-docker compose logs -f
-```
-
 View logs for a specific service:
 
 ```bash
@@ -284,14 +239,25 @@ docker compose logs -f mariadb
 docker compose logs -f kuma
 ```
 
+Or check everything at once:
+
+| Command | Purpose |
+|---|---|
+| `docker compose ps` | Status of all services |
+| `docker compose logs --tail=100` | Last 100 log lines of the stack |
+| `docker compose logs -f` | Follow all logs live |
+| `docker compose logs --tail=100 SERVICE` | Last logs of one service |
+
 A basic service check can be performed as follows:
 
-1. Open `https://localhost` and confirm that the website loads.
-2. Open `https://localhost/wp-admin/` and confirm that the WordPress login page appears.
-3. Open the Adminer route and confirm that the login page loads.
-4. Open `http://localhost:3001` and confirm that Kuma is available.
-5. Run `docker compose ps` and confirm that the containers remain running.
-6. Check the logs for repeated errors or container restarts.
+| Step | Check |
+|---|---|
+| 1 | Open `https://nclavel.42.fr` and confirm that the website loads |
+| 2 | Open `https://nclavel.42.fr/wp-admin/` and confirm the WordPress login page appears |
+| 3 | Open the Adminer route and confirm the login page loads |
+| 4 | Open `http://nclavel.42.fr:3001` and confirm Kuma is available |
+| 5 | Run `docker compose ps` and confirm the containers remain running |
+| 6 | Check the logs for repeated errors or container restarts |
 
 A container with a status such as `Restarting` or `Exited` requires investigation:
 

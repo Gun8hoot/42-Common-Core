@@ -47,48 +47,11 @@ The following host ports must be available:
 
 | Port | Service | Purpose |
 |---:|---|---|
-| `80` | nginx | HTTP |
 | `443` | nginx | HTTPS |
 | `21` | ftp | FTP control connection |
 | `40000-40100` | ftp | Passive FTP connections |
 
 If a port is already in use, stop the conflicting service or update the port mapping in the Compose file.
-
-## Project structure
-
-The infrastructure expects a layout similar to the following:
-
-```text
-.
-├── Makefile
-├── docker-compose.yml
-├── .env
-├── .cert/
-│   ├── nginx.crt
-│   ├── nginx.key
-│   ├── vsftpd.crt
-│   └── vsftpd.key
-├── nginx/
-│   ├── Dockerfile
-│   └── static/
-├── database/
-│   └── Dockerfile
-├── wordpress/
-│   └── Dockerfile
-├── ftp/
-│   └── Dockerfile
-├── adminer/
-│   ├── Dockerfile
-│   └── frontend/
-├── redis/
-│   └── Dockerfile
-└── kuma/
-    ├── Dockerfile
-    └── db/
-        └── Dockerfile
-```
-
-The Compose file may be named differently in the repository. Replace `docker-compose.yml` in the commands below with the actual filename if necessary.
 
 ## Environment configuration
 
@@ -187,133 +150,65 @@ Review the available Makefile targets:
 make help
 ```
 
-If the Makefile does not provide a help target, inspect it directly:
+A typical workflow:
 
-```bash
-cat Makefile
-```
-
-A typical first-time setup is:
-
-```bash
-make
-```
-
-or, if explicit targets are provided:
-
-```bash
-make build
-make up
-```
-
-The equivalent Docker Compose commands are:
-
-```bash
-docker compose build
-docker compose up -d
-```
-
-To build the images and start all services in one command:
-
-```bash
-docker compose up -d --build
-```
-
-Check the status of the containers:
-
-```bash
-docker compose ps
-```
-
-Follow the logs for all services:
-
-```bash
-docker compose logs -f
-```
-
-Follow logs for one service:
-
-```bash
-docker compose logs -f nginx
-docker compose logs -f wordpress
-docker compose logs -f mariadb
-```
+| Action | Command |
+|---|---|
+| First-time setup / start | `make up` |
+| Stop the stack | `make down` |
+| Rebuild then restart | `make re` |
+| Full reset (removes `~/data`) | `make reset` |
+| Build all images | `docker compose -f srcs/docker-compose.yml build` |
+| Start without rebuilding | `docker compose -f srcs/docker-compose.yml up -d` |
+| Build and start in one command | `docker compose -f srcs/docker-compose.yml up -d --build` |
+| Check container status | `docker compose -f srcs/docker-compose.yml ps` |
+| Follow all logs | `docker compose -f srcs/docker-compose.yml logs -f` |
 
 The main endpoints are:
 
-- WordPress: `https://localhost`
-- HTTP redirect or web entry point: `http://localhost`
-- Kuma: `http://localhost:3001`
-- Adminer: exposed through the nginx configuration
-- FTP/FTPS: `localhost:21`
+- WordPress: `https://nclavel.42.fr`
+- Kuma: `https://kuma.nclavel.42.fr`
+- Adminer: `https://adminer.42.fr`
+- FTP/FTPS: `nclavel.42.fr:21`
 
 The exact Adminer URL depends on the nginx configuration.
 
+## Automatic WordPress provisioning
+
+The WordPress image installs WP-CLI, and `srcs/wordpress/entrypoint.sh` provisions the site on startup so no manual configuration is needed:
+
+- Generates `wp-config.php` once, with random salts, on first boot.
+- Waits for MariaDB to accept connections.
+- Runs `wp core install` (URL, title, admin account) when WordPress is not installed yet.
+- Installs and activates the bundled Redis Object Cache plugin and its object-cache drop-in.
+- Applies the `/%postname%/` permalink structure.
+- Restores `nobody` ownership before starting PHP-FPM.
+
+The admin credentials come from the `SC_WORDPRESS_AUTH_PASSWORD` secret (`WORDPRESS_AUTH_PASSWORD` in `.env`). The site URL, title, admin username and email default to `https://nclavel.42.fr`, `Inception`, `nclavel` and `nclavel@student.42.fr`, and can be overridden with the `WORDPRESS_URL`, `WORDPRESS_TITLE`, `WORDPRESS_ADMIN_USER` and `WORDPRESS_ADMIN_EMAIL` environment variables.
+
+Provisioning is idempotent: on later starts the entrypoint detects that WordPress is already installed and only ensures the configuration, plugin and permissions are present.
+
 ## Container management
 
-List running containers:
+| Action | Command |
+|---|---|
+| List running containers | `docker compose -f srcs/docker-compose.yml ps` |
+| Start existing containers | `docker compose -f srcs/docker-compose.yml start` |
+| Stop containers without deleting them | `docker compose -f srcs/docker-compose.yml stop` |
+| Restart the entire stack | `docker compose -f srcs/docker-compose.yml restart` |
+| Restart one service | `docker compose -f srcs/docker-compose.yml restart wordpress` |
+| Stop and remove containers + network | `make down` |
+| Same, plus anonymous volumes | `docker compose -f srcs/docker-compose.yml down -v` |
+| Open a shell in a container | `docker compose -f srcs/docker-compose.yml exec nginx sh` |
+| View resource usage | `docker stats` |
+
+If Bash is available in the image, replace `sh` with `bash`:
 
 ```bash
-docker compose ps
+docker compose -f srcs/docker-compose.yml exec wordpress bash
 ```
 
-Start existing containers:
-
-```bash
-docker compose start
-```
-
-Stop containers without deleting them:
-
-```bash
-docker compose stop
-```
-
-Restart the entire stack:
-
-```bash
-docker compose restart
-```
-
-Restart one service:
-
-```bash
-docker compose restart wordpress
-```
-
-Stop and remove the containers and Compose network:
-
-```bash
-docker compose down
-```
-
-Stop and remove containers, networks, and anonymous volumes:
-
-```bash
-docker compose down -v
-```
-
-Use `docker compose down -v` carefully. Named volumes that are removed by this command may contain database or application data.
-
-Execute a shell inside a running container:
-
-```bash
-docker compose exec nginx sh
-docker compose exec wordpress sh
-docker compose exec mariadb sh
-```
-
-If Bash is available in the image:
-
-```bash
-docker compose exec wordpress bash
-```
-
-View resource usage:
-
-```bash
-docker stats
-```
+Use `down -v` carefully: named volumes removed by this command may contain database or application data.
 
 ## Rebuilding images
 
@@ -358,17 +253,13 @@ The project stores persistent data on the host rather than inside disposable con
 | `kuma_data` | `$HOME/data/kuma_db` | `/var/lib/mysql` | Kuma MariaDB data |
 | `postgres_gitea` | `$HOME/data/postgres_gitea` | Not currently mounted | Reserved for future Gitea/PostgreSQL use |
 
-The FTP service uses a direct bind mount rather than a named Compose volume:
+The FTP service mounts the same `wordpress_data` volume as WordPress at `/srv/ftp`, so uploaded files land directly in the WordPress tree:
 
 ```text
-$HOME/data/ftp:/srv/ftp
+wordpress_data:/srv/ftp
 ```
 
-FTP files are therefore stored in:
-
-```bash
-$HOME/data/ftp
-```
+For FTP to write into the volume, the FTP login user (`wordpress`) and the PHP-FPM user (`wordpress`) share the same **UID/GID `1000:1000`** in both images. Each entrypoint also fixes ownership/permissions of the mount before starting its service.
 
 The `static_pages` volume is mounted read-only in nginx:
 

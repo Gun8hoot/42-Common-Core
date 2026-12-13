@@ -1,61 +1,87 @@
-epThis project has been created as part of the 42 curriculum by __nclavel__.
+This project has been created as part of the 42 curriculum by __nclavel__.
 
 <div align=center>
 	<h1>Inception</h1>
 
 [User documentation](./docs/USER_DOC.md)
-[Developper documentation](./docs/DEV_DOC.md)
+[Developer documentation](./docs/DEV_DOC.md)
 
 </div>
-
 
 <div align=center>
-	<h2>Description : </h2>
+	<h2>Description</h2>
 </div>
+
+Inception is a Docker-based web infrastructure hosting a WordPress site behind an nginx HTTPS entry point, with a MariaDB database and several bonus services (FTP, Adminer, Redis, Uptime Kuma).
 
 ### Virtual Machines vs. Docker
-Virtual machines include a complete operating system for every instance. This provides strong isolation but requires more memory, storage, and processing power. Docker containers share the host operating system’s kernel, making them faster to start and more lightweight.
-For this project, Docker was selected because it allows the application and its dependencies to run in an isolated and reproducible environment without the overhead of a full virtual machine. Virtual machines may be more appropriate when completely different operating systems or stronger isolation are required.
+
+| | Virtual Machines | Docker Containers |
+|---|---|---|
+| **Isolation** | Strong — each VM runs its own full OS kernel | Process-level — containers share the host kernel |
+| **Size** | Gigabytes (full OS per instance) | Megabytes (only the app and its dependencies) |
+| **Startup time** | Minutes | Seconds |
+| **Resource usage** | High memory, storage and CPU overhead | Lightweight, near-native performance |
+| **Portability** | Limited by hypervisor and guest OS | Highly portable via images |
+| **Best for** | Running a different OS, maximum isolation | Reproducible, isolated app environments |
+
+This project uses **Docker**: the application and its dependencies run in an isolated, reproducible environment without the overhead of a full virtual machine. VMs remain preferable when a completely different OS or stronger isolation is required.
 
 ### Secrets vs. Environment Variables
-Environment variables are convenient for storing configuration values such as ports, usernames, or development settings. However, sensitive information such as passwords, API keys, and certificates should not be stored directly in ordinary environment variables or committed to the source code.
-Docker secrets provide a safer way to manage sensitive values because they are made available to containers only when required and are stored separately from the application code. Therefore, this project uses environment variables for non-sensitive configuration and secrets for confidential information.
+
+| | Environment Variables | Docker Secrets |
+|---|---|---|
+| **Storage** | Passed in plain text (Compose file, `.env`, `docker inspect`) | Stored in files, kept outside the image and source code |
+| **Exposure** | Visible to anyone who can inspect the container | Only mounted into containers that explicitly request them |
+| **Use case** | Non-sensitive configuration (ports, usernames, flags) | Passwords, API keys, certificates |
+| **Version control risk** | High — often accidentally committed | Low — `.gitignore`d, never baked into images |
+
+This project uses **environment variables for non-sensitive configuration** and **secrets for confidential information** such as database credentials and TLS keys.
 
 ### Docker Network vs. Host Network
-A Docker network allows containers to communicate with one another using isolated virtual networking. Services can communicate by container or service name, while their ports remain separated from the host unless explicitly published.
-Host networking removes this isolation and makes the container use the host machine’s network directly. It can provide slightly better network performance, but it reduces portability and isolation and can cause port conflicts.
-This project uses a Docker network because the services need to communicate with each other while remaining isolated from the host system. Only the ports required by users or external services are exposed.
+
+| | Docker (bridge) Network | Host Network |
+|---|---|---|
+| **Isolation** | Containers get private networking, separate from the host | Container shares the host's network stack directly |
+| **Service discovery** | Built-in DNS — services reachable by name (`mariadb`, `nginx`) | Only via `localhost` / host IPs |
+| **Port management** | Ports stay private unless explicitly published | All container ports occupy host ports — conflict-prone |
+| **Performance** | Slight NAT overhead | Marginally faster (no NAT) |
+| **Portability** | High — works the same on any Docker host | Low — depends on the host's network layout |
+
+This project uses a **Docker network** (`MainNet`, `DBNetwork`): services communicate by name while staying isolated from the host. Only the ports needed by users (80, 443, 21, 3001, ...) are exposed.
 
 ### Docker Volumes vs. Bind Mounts
-Docker volumes are managed by Docker and are generally recommended for persistent application data, such as database files. They are portable, easier to manage, and less dependent on the host machine’s directory structure.
-Bind mounts connect a specific directory or file on the host machine to a location inside the container. They are useful during development because changes made to source files on the host are immediately available inside the container. However, bind mounts depend on the host’s filesystem and may cause permission or compatibility problems.
-This project uses Docker volumes for persistent data that must survive container removal. Bind mounts are used, where necessary, for development source code or configuration files that need to be edited directly on the host.
+
+| | Docker Volumes | Bind Mounts |
+|---|---|---|
+| **Managed by** | Docker (`docker volume` commands) | The host filesystem |
+| **Location** | `/var/lib/docker/volumes/` (opaque path) | Any user-chosen host directory |
+| **Portability** | High — independent of host layout | Low — tied to a specific host path |
+| **Permissions** | Handled by Docker, few surprises | Host UID/GID must match container expectations |
+| **Backups** | Require `docker run`/`tar` helpers | Direct `tar` of a known directory |
+| **Best for** | Persistent app data (databases, uploads) | Live-editable source, configs, static files |
+
+This project uses **volumes for persistent data** (databases, WordPress files) that must survive container removal, and **bind mounts for development files** that need to be editable directly on the host.
 
 <div align=center>
-	<h2>Instruction : </h2>
+	<h2>Instructions</h2>
 </div>
 
-- Start every microservices
-```sh
-make up
-```
-- Stop every microservices
-```sh
-make down
-```
-- Rebuild every microservices
-```sh
-make re
-```
-- Reset microservices
-```sh
-make reset
-```
+| Action | Command |
+|---|---|
+| Start every microservice | `make up` |
+| Stop every microservice | `make down` |
+| Rebuild every microservice | `make re` |
+| Reset microservices and data | `make reset` |
 
 <div align=center>
-	<h2>Ressources : </h2>
+	<h2>Resources</h2>
 </div>
 
-| [Docker compose documentation](https://docs.docker.com/reference/compose-file/) | [Docker documentation](https://docs.docker.com/reference/dockerfile/) | [Alpine package manager](https://pkgs.alpinelinux.org/packages) |
-| --- | --- | --- |
-| [Guide to use VSFTPD](https://dev.to/sahillearninglinux/ultimate-guide-to-vsftpd-configuration-files-commands-and-secure-sftp-migration-170m) | https://www.cloudways.com/blog/install-redis-cache-wordpress/ |  |
+| Topic | Link |
+|---|---|
+| Docker Compose file reference | [docs.docker.com/reference/compose-file](https://docs.docker.com/reference/compose-file/) |
+| Dockerfile reference | [docs.docker.com/reference/dockerfile](https://docs.docker.com/reference/dockerfile/) |
+| Alpine package manager | [pkgs.alpinelinux.org/packages](https://pkgs.alpinelinux.org/packages) |
+| VSFTPD configuration guide | [dev.to — Ultimate guide to vsftpd](https://dev.to/sahillearninglinux/ultimate-guide-to-vsftpd-configuration-files-commands-and-secure-sftp-migration-170m) |
+| Redis cache for WordPress | [cloudways.com — Install Redis cache WordPress](https://www.cloudways.com/blog/install-redis-cache-wordpress/) |
