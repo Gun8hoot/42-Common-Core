@@ -257,6 +257,28 @@ void BitcoinExchange::run(void)
 	std::getline(_input_stream, line);
 	while ( std::getline(_input_stream, line) )
 	{
+		try
+		{
+			line = strtrim(line);
+			if (line.empty())
+				continue;
+			std::string	date = validateDate(line, "|");
+			double		value = validateValue(line, "|");
 
+			std::map<std::string, double>::iterator it = _db.upper_bound(date);
+			if (it == _db.begin())
+				throw (std::exception());
+			double		exchange_rate = (--it)->second;
+
+			if (value < 0)
+				throw (std::runtime_error("not a positive number."));
+			else if (value > 1000)
+				throw (std::runtime_error("too large a number."));
+			std::cout << date << " => " << value << " = " << value * exchange_rate << std::endl;
+		}
+		catch (std::exception &ex)
+		{
+			std::cerr << "Error: " << ex.what() << std::endl;
+		}
 	}
 }
