@@ -7,16 +7,12 @@ int main(int argc, char **argv)
 {
 	try
 	{
-		if (argc == 1)
-			throw (std::runtime_error("could not open file."));
-
-		BitcoinExchange	btc(argv[1]);
-
+		BitcoinExchange	btc(argc, argv[1]);
 		btc.run();
 	}
 	catch (std::exception &err)
 	{
-		std::cerr << "Error: " << err.what() << std::endl;
+		std::cerr << "Error: could not open file." << std::endl;
 		return (1);
 	}
 	return (0);
